@@ -1,0 +1,22 @@
+type Query {
+    user(id: ID!): User!
+    userByEmail(email: String!): User!
+    users: [User!]!
+    usersByName(keyword: String!): [User!]!
+}
+
+type Mutation {
+    createUser(request: CreateUserRequest!): User!
+}
+
+input CreateUserRequest {
+    name: String!
+    email: String!
+}
+
+type User {
+    id: ID!
+    name: String!
+    email: String!
+    createdAt: String!
+}

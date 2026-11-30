@@ -1,0 +1,25 @@
+server:
+  port: ${SERVER_PORT:8082}
+
+spring:
+  application:
+    name: notification-service
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+
+app:
+  rabbitmq:
+    exchange: user.events
+    queue:
+      user-created: notification.user-created.v1.queue
+    routing-key:
+      user-created: user.created.v1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

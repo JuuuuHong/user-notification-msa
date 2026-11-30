@@ -1,0 +1,39 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: user-service
+  datasource:
+    url: ${DB_URL:jdbc:mariadb://localhost:3306/user_service}
+    username: ${DB_USERNAME:msa_user}
+    password: ${DB_PASSWORD:msa_password}
+    driver-class-name: org.mariadb.jdbc.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        format_sql: true
+  graphql:
+    path: /graphql
+    graphiql:
+      enabled: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+
+app:
+  rabbitmq:
+    exchange: user.events
+    routing-key:
+      user-created: user.created.v1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

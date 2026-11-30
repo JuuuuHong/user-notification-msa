@@ -10,12 +10,12 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 @Service
+@Transactional(rollbackFor = [Exception::class])
 class RegisterUserService(
     private val loadUserPort: LoadUserPort,
     private val saveUserPort: SaveUserPort
 ) : RegisterUserUseCase {
 
-    @Transactional(rollbackFor = [Exception::class])
     override fun register(command: RegisterUserCommand): User {
         val user = User.create(
             name = command.name,

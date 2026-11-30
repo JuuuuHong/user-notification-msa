@@ -28,9 +28,11 @@ data class User(
         ): User = User(
             id = id,
             name = name.trim(),
-            email = email.trim().lowercase(),
+            email = normalizeEmail(email),
             createdAt = createdAt
         )
+
+        fun normalizeEmail(email: String): String = email.trim().lowercase()
 
         private fun validateName(name: String) {
             if (name.isBlank()) {

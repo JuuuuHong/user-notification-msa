@@ -6,7 +6,9 @@ import jakarta.persistence.MappedSuperclass
 import jakarta.persistence.PostLoad
 import jakarta.persistence.PostPersist
 import jakarta.persistence.Transient
+import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.proxy.HibernateProxy
+import org.hibernate.type.SqlTypes
 import org.springframework.data.domain.Persistable
 import java.time.Instant
 import java.util.Objects
@@ -15,6 +17,7 @@ import java.util.UUID
 @MappedSuperclass
 abstract class BaseUUIDEntity(
     @Id
+    @JdbcTypeCode(SqlTypes.BINARY)
     @Column(columnDefinition = "BINARY(16)", nullable = false)
     @get:JvmName("getIdentifier")
     open var id: UUID,

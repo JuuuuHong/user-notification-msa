@@ -5,7 +5,7 @@ spring:
   application:
     name: user-service
   datasource:
-    url: ${DB_URL:jdbc:mariadb://localhost:3306/user_service}
+    url: ${DB_URL:jdbc:mariadb://localhost:3307/user_service}
     username: ${DB_USERNAME:msa_user}
     password: ${DB_PASSWORD:msa_password}
     driver-class-name: org.mariadb.jdbc.Driver

@@ -3,7 +3,7 @@ services:
     image: mariadb:11.4
     container_name: msa-mariadb
     ports:
-      - "3306:3306"
+      - "3307:3306"
     environment:
       MARIADB_ROOT_PASSWORD: root_password
       MARIADB_DATABASE: user_service

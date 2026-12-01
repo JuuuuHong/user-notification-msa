@@ -6,21 +6,23 @@ import com.msa.user.application.port.inbound.RegisterUserUseCase
 import com.msa.user.application.port.outbound.PublishUserEventPort
 import com.msa.user.domain.event.UserCreatedEvent
 import com.msa.user.domain.exception.AlreadyExistEmailException
+import com.ninjasquad.springmockk.MockkBean
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.mockk.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
-import org.mockito.Mockito.doAnswer
-import org.mockito.Mockito.reset
-import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
-import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.support.TransactionTemplate
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -35,13 +37,14 @@ class UserRegistrationTransactionTest {
     @Autowired
     private lateinit var transactionManager: PlatformTransactionManager
 
-    @MockitoBean
+    @MockkBean
     private lateinit var publishUserEventPort: PublishUserEventPort
 
     @BeforeEach
     fun setUp() {
         userJpaRepository.deleteAll()
-        reset(publishUserEventPort)
+        clearMocks(publishUserEventPort)
+        every { publishUserEventPort.publishUserCreated(any()) } just runs
     }
 
     @Test
@@ -55,14 +58,13 @@ class UserRegistrationTransactionTest {
             isReadOnly = true
         }
 
-        doAnswer { invocation ->
-            val event = invocation.getArgument<UserCreatedEvent>(0)
+        every { publishUserEventPort.publishUserCreated(any()) } answers {
+            val event = firstArg<UserCreatedEvent>()
             publishedEvents.add(event)
             visibleInNewTransactionAtPublishTime = readInNewTx.execute {
                 userJpaRepository.existsByEmail(event.email)
             } == true
-            null
-        }.`when`(publishUserEventPort).publishUserCreated(anyNonNull())
+        }
 
         val savedUser = registerUserUseCase.register(
             RegisterUserCommand(name = "홍길동", email = "commit@example.com")
@@ -82,7 +84,8 @@ class UserRegistrationTransactionTest {
         registerUserUseCase.register(
             RegisterUserCommand(name = "기존유저", email = "dup@example.com")
         )
-        reset(publishUserEventPort)
+        clearMocks(publishUserEventPort)
+        every { publishUserEventPort.publishUserCreated(any()) } just runs
 
         shouldThrow<AlreadyExistEmailException> {
             registerUserUseCase.register(
@@ -91,7 +94,7 @@ class UserRegistrationTransactionTest {
         }
 
         userJpaRepository.count() shouldBe 1L
-        verifyNoInteractions(publishUserEventPort)
+        verify(exactly = 0) { publishUserEventPort.publishUserCreated(any()) }
     }
 
     @Test
@@ -107,12 +110,55 @@ class UserRegistrationTransactionTest {
         }
 
         userJpaRepository.existsByEmail("rollback@example.com") shouldBe false
-        verifyNoInteractions(publishUserEventPort)
+        verify(exactly = 0) { publishUserEventPort.publishUserCreated(any()) }
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun <T> anyNonNull(): T {
-        org.mockito.Mockito.any<T>()
-        return null as T
+    @Test
+    @DisplayName("동일 이메일로 동시 가입 요청 시 1건만 성공하고 나머지는 AlreadyExistEmailException으로 실패한다")
+    fun handlesConcurrentDuplicateRegistrationsAsConflict() {
+        val threadCount = 10
+        val executor = Executors.newFixedThreadPool(threadCount)
+        val readyLatch = CountDownLatch(threadCount)
+        val startLatch = CountDownLatch(1)
+        val doneLatch = CountDownLatch(threadCount)
+
+        val successCount = AtomicInteger(0)
+        val conflictCount = AtomicInteger(0)
+        val unexpectedErrors = CopyOnWriteArrayList<Throwable>()
+        val publishedEvents = CopyOnWriteArrayList<UserCreatedEvent>()
+
+        every { publishUserEventPort.publishUserCreated(any()) } answers {
+            publishedEvents.add(firstArg())
+        }
+
+        repeat(threadCount) { idx ->
+            executor.submit {
+                readyLatch.countDown()
+                startLatch.await()
+                try {
+                    registerUserUseCase.register(
+                        RegisterUserCommand(name = "동시유저$idx", email = "race@example.com")
+                    )
+                    successCount.incrementAndGet()
+                } catch (e: AlreadyExistEmailException) {
+                    conflictCount.incrementAndGet()
+                } catch (e: Throwable) {
+                    unexpectedErrors.add(e)
+                } finally {
+                    doneLatch.countDown()
+                }
+            }
+        }
+
+        readyLatch.await()
+        startLatch.countDown()
+        doneLatch.await()
+        executor.shutdown()
+
+        unexpectedErrors shouldBe emptyList()
+        successCount.get() shouldBe 1
+        conflictCount.get() shouldBe threadCount - 1
+        userJpaRepository.count() shouldBe 1L
+        publishedEvents.size shouldBe 1
     }
 }

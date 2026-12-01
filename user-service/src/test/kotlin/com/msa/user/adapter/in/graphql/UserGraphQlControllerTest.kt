@@ -5,20 +5,22 @@ import com.msa.user.application.port.inbound.GetUserQuery
 import com.msa.user.application.port.inbound.RegisterUserCommand
 import com.msa.user.application.port.inbound.RegisterUserUseCase
 import com.msa.user.domain.exception.AlreadyExistEmailException
+import com.msa.user.domain.exception.InvalidUserInputException
 import com.msa.user.domain.exception.UserNotFoundException
 import com.msa.user.domain.model.User
+import com.ninjasquad.springmockk.MockkBean
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
+import io.mockk.every
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
-import org.mockito.Mockito.`when`
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.graphql.GraphQlTest
 import org.springframework.context.annotation.Import
 import org.springframework.graphql.execution.ErrorType
 import org.springframework.graphql.test.tester.GraphQlTester
-import org.springframework.test.context.bean.override.mockito.MockitoBean
 import java.time.Instant
-import java.util.UUID
+import java.util.*
 
 @GraphQlTest(UserGraphQlController::class)
 @Import(GraphQlExceptionResolver::class)
@@ -27,10 +29,10 @@ class UserGraphQlControllerTest {
     @Autowired
     private lateinit var graphQlTester: GraphQlTester
 
-    @MockitoBean
+    @MockkBean
     private lateinit var registerUserUseCase: RegisterUserUseCase
 
-    @MockitoBean
+    @MockkBean
     private lateinit var getUserQuery: GetUserQuery
 
     @Test
@@ -40,13 +42,11 @@ class UserGraphQlControllerTest {
             id = UUID.randomUUID(),
             name = "홍길동",
             email = "hong@example.com",
-            createdAt = Instant.parse("2026-11-30T15:00:00Z")
+            createdAt = Instant.parse("2026-12-01T12:00:00Z")
         )
-        `when`(
-            registerUserUseCase.register(
-                RegisterUserCommand(name = "홍길동", email = "hong@example.com")
-            )
-        ).thenReturn(user)
+        every {
+            registerUserUseCase.register(RegisterUserCommand(name = "홍길동", email = "hong@example.com"))
+        } returns user
 
         graphQlTester.document(
             """
@@ -64,17 +64,15 @@ class UserGraphQlControllerTest {
             .path("createUser.id").entity(String::class.java).isEqualTo(user.id.toString())
             .path("createUser.name").entity(String::class.java).isEqualTo("홍길동")
             .path("createUser.email").entity(String::class.java).isEqualTo("hong@example.com")
-            .path("createUser.createdAt").entity(String::class.java).isEqualTo("2026-11-30T15:00:00Z")
+            .path("createUser.createdAt").entity(String::class.java).isEqualTo("2026-12-01T12:00:00Z")
     }
 
     @Test
-    @DisplayName("중복 이메일로 createUser 호출 시 409 status가 포함된 에러를 반환한다")
+    @DisplayName("중복 이메일로 createUser 호출 시 status 409와 code CONFLICT를 반환한다")
     fun createUserDuplicateEmail() {
-        `when`(
-            registerUserUseCase.register(
-                RegisterUserCommand(name = "홍길동", email = "dup@example.com")
-            )
-        ).thenThrow(AlreadyExistEmailException("이미 존재하는 이메일입니다. info : [ email = dup@example.com ]"))
+        every {
+            registerUserUseCase.register(RegisterUserCommand(name = "홍길동", email = "dup@example.com"))
+        } throws AlreadyExistEmailException("이미 존재하는 이메일입니다. info : [ email = dup@example.com ]")
 
         graphQlTester.document(
             """
@@ -91,6 +89,56 @@ class UserGraphQlControllerTest {
                 errors.size shouldBe 1
                 errors[0].errorType shouldBe ErrorType.BAD_REQUEST
                 errors[0].extensions["status"] shouldBe 409
+                errors[0].extensions["code"] shouldBe "CONFLICT"
+            }
+    }
+
+    @Test
+    @DisplayName("유효하지 않은 입력으로 createUser 호출 시 BAD_REQUEST(400) 에러를 반환한다")
+    fun createUserInvalidInput() {
+        every {
+            registerUserUseCase.register(RegisterUserCommand(name = "홍길동", email = "bad-email"))
+        } throws InvalidUserInputException("유효하지 않은 이메일 형식입니다. info : [ email = bad-email ]")
+
+        graphQlTester.document(
+            """
+            mutation {
+                createUser(request: { name: "홍길동", email: "bad-email" }) {
+                    id
+                }
+            }
+            """.trimIndent()
+        )
+            .execute()
+            .errors()
+            .satisfy { errors ->
+                errors.size shouldBe 1
+                errors[0].errorType shouldBe ErrorType.BAD_REQUEST
+                errors[0].extensions["status"] shouldBe 400
+                errors[0].extensions["code"] shouldBe "INVALID_USER_INPUT"
+            }
+    }
+
+    @Test
+    @DisplayName("예상치 못한 런타임 예외는 INTERNAL_ERROR로 반환되며 내부 메시지를 노출하지 않는다")
+    fun unexpectedExceptionHidesInternalMessage() {
+        every { getUserQuery.findAll() } throws RuntimeException("db connection failed")
+
+        graphQlTester.document(
+            """
+            query {
+                users {
+                    id
+                }
+            }
+            """.trimIndent()
+        )
+            .execute()
+            .errors()
+            .satisfy { errors ->
+                errors.size shouldBe 1
+                errors[0].errorType shouldBe ErrorType.INTERNAL_ERROR
+                (errors[0].message ?: "") shouldNotContain "db connection failed"
             }
     }
 
@@ -101,12 +149,12 @@ class UserGraphQlControllerTest {
             id = UUID.randomUUID(),
             name = "홍길동",
             email = "hong@example.com",
-            createdAt = Instant.parse("2026-11-30T15:00:00Z")
+            createdAt = Instant.parse("2026-12-01T12:00:00Z")
         )
-        `when`(getUserQuery.findById(user.id)).thenReturn(user)
-        `when`(getUserQuery.findByEmail("hong@example.com")).thenReturn(user)
-        `when`(getUserQuery.findAll()).thenReturn(listOf(user))
-        `when`(getUserQuery.searchByName("길동")).thenReturn(listOf(user))
+        every { getUserQuery.findById(user.id) } returns user
+        every { getUserQuery.findByEmail("hong@example.com") } returns user
+        every { getUserQuery.findAll() } returns listOf(user)
+        every { getUserQuery.searchByName("길동") } returns listOf(user)
 
         graphQlTester.document(
             """
@@ -129,8 +177,8 @@ class UserGraphQlControllerTest {
     @DisplayName("존재하지 않는 유저 조회 시 NOT_FOUND(404) 에러를 반환한다")
     fun findUserNotFound() {
         val unknownId = UUID.randomUUID()
-        `when`(getUserQuery.findById(unknownId))
-            .thenThrow(UserNotFoundException("존재하지 않는 유저입니다. info : [ userId = $unknownId ]"))
+        every { getUserQuery.findById(unknownId) } throws
+            UserNotFoundException("존재하지 않는 유저입니다. info : [ userId = $unknownId ]")
 
         graphQlTester.document(
             """
@@ -147,6 +195,7 @@ class UserGraphQlControllerTest {
                 errors.size shouldBe 1
                 errors[0].errorType shouldBe ErrorType.NOT_FOUND
                 errors[0].extensions["status"] shouldBe 404
+                errors[0].extensions["code"] shouldBe "USER_NOT_FOUND"
             }
     }
 
@@ -168,6 +217,7 @@ class UserGraphQlControllerTest {
                 errors.size shouldBe 1
                 errors[0].errorType shouldBe ErrorType.BAD_REQUEST
                 errors[0].extensions["status"] shouldBe 400
+                errors[0].extensions["code"] shouldBe "INVALID_PARAMETER"
             }
     }
 }

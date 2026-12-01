@@ -9,14 +9,26 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1000ms
+          multiplier: 2.0
+          max-interval: 10000ms
 
 app:
   rabbitmq:
     exchange: user.events
+    dlx: user.events.dlx
     queue:
       user-created: notification.user-created.v1.queue
+      user-created-dlq: notification.user-created.v1.dlq
     routing-key:
       user-created: user.created.v1
+      user-created-dlq: user.created.v1.dlq
 
 management:
   endpoints:

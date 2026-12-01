@@ -4,7 +4,9 @@ import com.msa.user.adapter.out.persistence.mapper.UserPersistenceMapper
 import com.msa.user.adapter.out.persistence.repository.UserJpaRepository
 import com.msa.user.application.port.outbound.LoadUserPort
 import com.msa.user.application.port.outbound.SaveUserPort
+import com.msa.user.domain.exception.AlreadyExistEmailException
 import com.msa.user.domain.model.User
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Component
 import java.util.UUID
@@ -17,8 +19,12 @@ class UserPersistenceAdapter(
 
     override fun save(user: User): User {
         val entity = userPersistenceMapper.toEntity(user)
-        val savedEntity = userJpaRepository.save(entity)
-        return userPersistenceMapper.toDomain(savedEntity)
+        return try {
+            val savedEntity = userJpaRepository.saveAndFlush(entity)
+            userPersistenceMapper.toDomain(savedEntity)
+        } catch (e: DataIntegrityViolationException) {
+            throw AlreadyExistEmailException("이미 존재하는 이메일입니다. info : [ email = ${user.email} ]")
+        }
     }
 
     override fun existsByEmail(email: String): Boolean =

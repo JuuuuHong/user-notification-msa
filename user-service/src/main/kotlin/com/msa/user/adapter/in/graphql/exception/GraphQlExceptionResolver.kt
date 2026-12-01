@@ -22,24 +22,24 @@ class GraphQlExceptionResolver : DataFetcherExceptionResolverAdapter() {
             is BindException, is ConversionFailedException -> GraphqlErrorBuilder.newError(env)
                 .errorType(ErrorType.BAD_REQUEST)
                 .message("유효하지 않은 요청 파라미터입니다. info : [ reason = ${ex.message} ]")
-                .extensions(mapOf("status" to 400))
+                .extensions(mapOf("status" to 400, "code" to "INVALID_PARAMETER"))
                 .build()
             else -> null
         }
     }
 
     private fun resolveUserException(ex: UserException, env: DataFetchingEnvironment): GraphQLError {
-        val errorType = when (ex) {
-            is InvalidUserInputException -> ErrorType.BAD_REQUEST
-            is UserNotFoundException -> ErrorType.NOT_FOUND
-            is AlreadyExistEmailException -> ErrorType.BAD_REQUEST
-            else -> ErrorType.INTERNAL_ERROR
+        val (errorType, code) = when (ex) {
+            is InvalidUserInputException -> ErrorType.BAD_REQUEST to "INVALID_USER_INPUT"
+            is UserNotFoundException -> ErrorType.NOT_FOUND to "USER_NOT_FOUND"
+            is AlreadyExistEmailException -> ErrorType.BAD_REQUEST to "CONFLICT"
+            else -> ErrorType.INTERNAL_ERROR to "INTERNAL_ERROR"
         }
 
         return GraphqlErrorBuilder.newError(env)
             .errorType(errorType)
             .message(ex.message)
-            .extensions(mapOf("status" to ex.status))
+            .extensions(mapOf("status" to ex.status, "code" to code))
             .build()
     }
 }
